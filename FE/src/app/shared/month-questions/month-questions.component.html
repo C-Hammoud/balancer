@@ -43,12 +43,16 @@
         } @else {
           <p class="answer"><span class="badge" [ngClass]="pace()">{{ paceLabel() }}</span></p>
           <div class="track" role="img"
-               [attr.aria-label]="(usedPct() | number: '1.0-0') + '% of budget used, ' + (monthPct | number: '1.0-0') + '% of the month passed'">
-            <span class="fill" [style.width.%]="clamp(usedPct())"></span>
+               [attr.aria-label]="(dayUsedPct() | number: '1.0-0') + '% of ' + (hasFixed() ? 'the day-to-day budget' : 'budget') + ' used, ' + (monthPct | number: '1.0-0') + '% of the month passed'">
+            <span class="fill" [style.width.%]="clamp(dayUsedPct())"></span>
             <span class="today" [style.left.%]="monthPct" title="Today"></span>
           </div>
           <p class="detail">
-            {{ usedPct() | number: '1.0-0' }}% of the budget used, {{ monthPct | number: '1.0-0' }}% of the month gone.
+            @if (hasFixed()) {
+              {{ dayUsedPct() | number: '1.0-0' }}% of the day-to-day budget used, {{ monthPct | number: '1.0-0' }}% of the month gone.
+            } @else {
+              {{ usedPct() | number: '1.0-0' }}% of the budget used, {{ monthPct | number: '1.0-0' }}% of the month gone.
+            }
             @if (projected(); as proj) {
               At this pace you'll spend about <strong>{{ money(proj) }}</strong>.
             }

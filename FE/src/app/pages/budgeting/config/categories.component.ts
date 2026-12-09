@@ -22,6 +22,9 @@ export class CategoriesConfigComponent implements OnInit {
   loading = signal(true);
   editingGroupId = signal<string | null>(null);
   editingCatId = signal<string | null>(null);
+  /** Parent categories whose spending is fixed (left out of the daily spending average). */
+  fixedGroups = signal<Set<string>>(new Set());
+  savingFixed = signal(false);
 
   groupForm = this.fb.nonNullable.group({
     name: ['', Validators.required],
@@ -37,6 +40,34 @@ export class CategoriesConfigComponent implements OnInit {
 
   ngOnInit(): void {
     this.reload();
+    this.api.budgetSettings().subscribe({
+      next: (s) => this.fixedGroups.set(new Set(s.fixed_group_ids)),
+      error: () => {},
+    });
+  }
+
+  isFixed(groupId: string): boolean {
+    return this.fixedGroups().has(groupId);
+  }
+
+  toggleFixed(g: BudgetGroup, on: boolean): void {
+    const before = this.fixedGroups();
+    const next = new Set(before);
+    if (on) next.add(g.id);
+    else next.delete(g.id);
+    this.fixedGroups.set(next);
+    this.savingFixed.set(true);
+    this.api.updateBudgetSettings({ fixed_group_ids: [...next] }).subscribe({
+      next: (s) => {
+        this.fixedGroups.set(new Set(s.fixed_group_ids));
+        this.savingFixed.set(false);
+      },
+      error: () => {
+        this.fixedGroups.set(before);
+        this.savingFixed.set(false);
+        this.toast.error('Could not save the setting.');
+      },
+    });
   }
 
   reload(): void {

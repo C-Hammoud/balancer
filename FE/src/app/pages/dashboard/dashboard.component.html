@@ -208,11 +208,15 @@
   @if (pace(); as p) {
   <p class="pace">
     Daily average <strong>{{ fmt(p.dailyAverage) }}</strong>
+    @if (p.fixed > 0) {
+    <span class="muted">(excluding fixed)</span>
+    · fixed this month <strong>{{ fmt(p.fixed) }}</strong>
+    }
     @if (p.projected !== null) {
     · projected month-end <strong>{{ fmt(p.projected) }}</strong>
     @if (paceBudgetGap(); as gap) {
     · <span [class.bad]="gap > 0" [class.good]="gap <= 0">
-      {{ fmt(absAmount(gap)) }} {{ gap > 0 ? 'over' : 'under' }} budget
+      {{ fmt(absAmount(gap)) }} {{ gap > 0 ? 'over' : 'under' }} {{ p.fixed > 0 ? 'day-to-day budget' : 'budget' }}
     </span>
     }
     }
@@ -234,11 +238,16 @@
         @let pr = progress(row);
         <li>
           <div class="progress-head">
-            <span class="progress-name">{{ row.category_name }}</span>
+            <span class="progress-name">
+              {{ row.category_name }}
+              @if (row.is_fixed) {
+              <small class="tag" title="Fixed spending: left out of the daily average">fixed</small>
+              }
+            </span>
             <span class="progress-val">
               {{ fmt(row.actual) }}
               @if (pr.pct !== null) {
-              <small>of {{ fmt(row.forecast) }} · {{ pr.pct | number: '1.0-0' }}%</small>
+              <small>of {{ fmt(row.forecast) }}@if (rowCommitments(row) > 0) { (incl. {{ fmt(rowCommitments(row)) }} commitments)} · {{ pr.pct | number: '1.0-0' }}%</small>
               } @else {
               <small>no budget · {{ spendPercent(row) }}% of spend</small>
               }

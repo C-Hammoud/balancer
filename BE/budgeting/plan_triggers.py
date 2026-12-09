@@ -12,7 +12,13 @@ from decimal import Decimal
 from api.currency import convert_if_needed, resolve_report_currency
 
 from . import planning
-from .services import _expense_excluded_from_utilization, _user_id, envelope_ids_for
+from .services import (
+    _expense_excluded_from_utilization,
+    _user_id,
+    envelope_ids_for,
+    fixed_category_ids,
+    is_fixed_expense,
+)
 from .store import BudgetPlanFS, NotificationFS, TransactionFS
 
 logger = logging.getLogger(__name__)
@@ -121,18 +127,23 @@ def check_overspending(user, today: date) -> bool:
     if planned_savings <= 0:
         return False
     envelopes = envelope_ids_for(user)
-    spent = sum(
-        (
-            convert_if_needed(t.amount or 0, getattr(t, "currency", None) or "USD", plan["currency"])
-            for t in TransactionFS.list_by_user(uid, month=f"{today.year}-{today.month:02d}", limit=5000)
-            if t.direction == "expense" and not _expense_excluded_from_utilization(t, envelopes)
-        ),
-        Decimal("0"),
-    )
+    fixed_categories = fixed_category_ids(user)
+    # Fixed spending (commitment payments, fixed categories) is paid in lumps: it counts as it is,
+    # only day-to-day spending is projected to the month end.
+    fixed = variable = Decimal("0")
+    for t in TransactionFS.list_by_user(uid, month=f"{today.year}-{today.month:02d}", limit=5000):
+        if t.direction != "expense" or _expense_excluded_from_utilization(t, envelopes):
+            continue
+        amount = convert_if_needed(t.amount or 0, getattr(t, "currency", None) or "USD", plan["currency"])
+        if is_fixed_expense(t, fixed_categories):
+            fixed += amount
+        else:
+            variable += amount
     days = calendar.monthrange(today.year, today.month)[1]
     # Sub-budget money (a trip...) is reserved, so it is not savings either.
     projected_savings = (
-        plan["available"] - spent / today.day * days - plan["invested_total"] - plan.get("reserved_total", 0)
+        plan["available"] - fixed - variable / today.day * days
+        - plan["invested_total"] - plan.get("reserved_total", 0)
     )
     if projected_savings >= planned_savings * OVERSPEND_RATIO:
         return False

@@ -16,6 +16,9 @@ from .store import (
 )
 
 UNMAPPED_CATEGORY_ID = "_unmapped_"
+# Installments of commitments without a category, when commitments are part of the budget.
+COMMITMENTS_CATEGORY_ID = "_commitments_"
+COMMITMENTS_ROW_ID = "group:_commitments_"
 DEFAULT_WARN_PCT = Decimal("80")
 DEFAULT_CRITICAL_PCT = Decimal("100")
 
@@ -48,27 +51,54 @@ def _txn_amount(t, report_currency=None):
     return amt
 
 
-def actual_expense_by_category(user, year, month, *, exclude_commitments: bool = False, report_currency=None):
+def actual_expense_by_category(
+    user, year, month, *, exclude_commitments: bool = False, include_commitments: bool = False,
+    report_currency=None,
+):
     """
     Sum of expense amounts per category for a month from budgeting TransactionFS.
     Returns dict category_id -> total amount.
     When exclude_commitments=True, skips transactions linked to commitment installments
     so commitments do not drive budget utilization alerts.
+    With include_commitments=True as well (commitments are part of the budget), every commitment
+    payment counts: in its category, or under COMMITMENTS_CATEGORY_ID when it has none.
     """
+    return _expense_split_by_category(
+        user, year, month, exclude_commitments=exclude_commitments,
+        include_commitments=include_commitments, report_currency=report_currency,
+    )[0]
+
+
+def _expense_split_by_category(
+    user, year, month, *, exclude_commitments: bool = False, include_commitments: bool = False,
+    report_currency=None,
+):
+    """(all expenses, commitment payments) per category, counted as actual_expense_by_category does."""
     month_str = f"{year}-{month:02d}"
     uid = _user_id(user)
-    result = {}
+    result, commitments = {}, {}
     txns = TransactionFS.list_by_user(uid, month=month_str)
     envelopes = envelope_ids_for(user) if exclude_commitments else frozenset()
     for t in txns:
         if t.direction != "expense":
             continue
         # Utilization view: commitment installments and plan sub-budget expenses are budgeted elsewhere.
-        if exclude_commitments and _expense_excluded_from_utilization(t, envelopes):
+        if exclude_commitments and _expense_excluded_from_utilization(
+            t, envelopes, include_commitments=include_commitments
+        ):
             continue
-        cid = t.category_id or UNMAPPED_CATEGORY_ID
-        result[cid] = result.get(cid, Decimal("0")) + _txn_amount(t, report_currency)
-    return result
+        is_commitment = is_commitment_payment(t)
+        if t.category_id:
+            cid = t.category_id
+        elif is_commitment and include_commitments:
+            cid = COMMITMENTS_CATEGORY_ID
+        else:
+            cid = UNMAPPED_CATEGORY_ID
+        amount = _txn_amount(t, report_currency)
+        result[cid] = result.get(cid, Decimal("0")) + amount
+        if is_commitment:
+            commitments[cid] = commitments.get(cid, Decimal("0")) + amount
+    return result, commitments
 
 
 def actual_income_total(user, year, month, *, report_currency=None):
@@ -109,6 +139,87 @@ def commitment_payments_total(user, year, month, *, report_currency=None):
             if start <= line.due_date < end:
                 total += convert_if_needed(line.amount, currency, report_currency)
     return total
+
+
+def commitment_installments_by_group(user, year, month, *, report_currency=None):
+    """
+    Commitment installments due in the month, paid or not, per commitment category (parent
+    category id; "" when the commitment has none). Converted to report_currency when given.
+    """
+    from api.currency import convert_if_needed
+
+    from .store import CommitmentFS
+
+    start = date(year, month, 1)
+    end = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
+    out = {}
+    for c in CommitmentFS.list_by_user(_user_id(user)):
+        currency = getattr(c, "currency", None) or "USD"
+        gid = (getattr(c, "category_id", "") or "").strip()
+        for line in CommitmentScheduleLineFS.list_by_commitment(c.pk):
+            if not line.due_date or not (start <= line.due_date < end):
+                continue
+            amount = convert_if_needed(line.amount or Decimal("0"), currency, report_currency)
+            out[gid] = out.get(gid, Decimal("0")) + amount
+    return out
+
+
+def fixed_category_ids(user, fixed_group_ids=None) -> frozenset:
+    """Subcategory ids under the user's fixed parent categories."""
+    if fixed_group_ids is None:
+        from .budget_settings import get_budget_settings
+
+        fixed_group_ids = get_budget_settings(user)["fixed_group_ids"]
+    groups = set(fixed_group_ids or [])
+    if not groups:
+        return frozenset()
+    _, categories = categories_and_groups_for_user(user)
+    return frozenset(cid for cid, c in categories.items() if c.group_id in groups)
+
+
+def is_fixed_expense(txn, fixed_categories: frozenset) -> bool:
+    """Fixed spending is paid in lumps, not day by day: commitment payments and fixed categories."""
+    return is_commitment_payment(txn) or (txn.category_id or "") in fixed_categories
+
+
+def spending_split(user, year, month, *, report_currency=None, report=None):
+    """
+    Month spending split for the spending pace (all expenses, as in expense_total):
+    - fixed_spent: commitment payments and expenses in fixed categories;
+    - variable_spent: everything else, the day-to-day spending a daily rate applies to;
+    - fixed_due: fixed money still expected this month: outstanding commitment installments
+      due in the month, plus what is left of each fixed category's own budget.
+    - variable_forecast / variable_actual: the day-to-day part of the budget report.
+    """
+    if report is None:
+        report = budget_utilization_report(user, year, month, report_currency=report_currency)
+    report_currency = report.get("report_currency") or report_currency
+    fixed_categories = fixed_category_ids(user)
+    fixed = variable = Decimal("0")
+    for t in TransactionFS.list_by_user(_user_id(user), month=f"{year}-{month:02d}"):
+        if t.direction != "expense":
+            continue
+        amount = _txn_amount(t, report_currency)
+        if is_fixed_expense(t, fixed_categories):
+            fixed += amount
+        else:
+            variable += amount
+
+    due = commitment_payments_total(user, year, month, report_currency=report_currency)
+    for r in report.get("rows") or []:
+        if r.get("row_type") != "group" or not r.get("is_fixed"):
+            continue
+        own_forecast = (r.get("forecast") or Decimal("0")) - (r.get("forecast_commitments") or Decimal("0"))
+        own_actual = (r.get("actual") or Decimal("0")) - (r.get("actual_commitments") or Decimal("0"))
+        if own_forecast > own_actual:
+            due += own_forecast - own_actual
+    return {
+        "fixed_spent": fixed,
+        "variable_spent": variable,
+        "fixed_due": due,
+        "variable_forecast": report.get("variable_forecast", Decimal("0")),
+        "variable_actual": report.get("variable_actual", Decimal("0")),
+    }
 
 
 def savings_actual(user, year, month, *, report_currency=None):
@@ -280,19 +391,27 @@ def envelope_ids_for(user) -> frozenset:
         return frozenset()
 
 
-def _expense_excluded_from_utilization(txn, envelope_ids: frozenset = frozenset()) -> bool:
+def is_commitment_payment(txn) -> bool:
+    """True for the expense recorded when a commitment installment is paid."""
+    if getattr(txn, "commitment_id", None):
+        return True
+    return str(getattr(txn, "external_id", "") or "").startswith("commitment_line:")
+
+
+def _expense_excluded_from_utilization(
+    txn, envelope_ids: frozenset = frozenset(), *, include_commitments: bool = False
+) -> bool:
     """
     True when the expense must not count in the regular category budgets:
-    it belongs to a plan sub-budget (a trip...), or it is a commitment installment.
+    it belongs to a plan sub-budget (a trip...), or it is a commitment installment
+    (unless commitments are part of the budget).
     """
     if envelope_ids and str(getattr(txn, "budget_id", "") or "") in envelope_ids:
         return True
     if getattr(txn, "include_in_utilization", False):
         return False
-    if getattr(txn, "commitment_id", None):
-        return True
-    if str(getattr(txn, "external_id", "") or "").startswith("commitment_line:"):
-        return True
+    if is_commitment_payment(txn):
+        return not include_commitments
     return False
 
 
@@ -463,9 +582,21 @@ def budget_utilization_report(user, year, month, *, report_currency=None):
     groups_map = {g.pk: g for g in groups_list}
     budgets = budgets_in(user, BudgetFS.list_by_user(uid, year=year, month=month), report_currency)
     group_budgets, cat_budgets = _budget_maps(budgets)
-    actuals = actual_expense_by_category(
-        user, year, month, exclude_commitments=True, report_currency=report_currency
+    from .budget_settings import get_budget_settings
+
+    settings = get_budget_settings(user)
+    in_budget = settings["commitments_in_budget"]
+    fixed_groups = set(settings["fixed_group_ids"])
+    actuals, commitment_actuals = _expense_split_by_category(
+        user, year, month, exclude_commitments=True, include_commitments=in_budget,
+        report_currency=report_currency,
     )
+    # Installments due this month per commitment category, added to that category's budget.
+    installments = (
+        commitment_installments_by_group(user, year, month, report_currency=report_currency)
+        if in_budget else {}
+    )
+    placed_installments = set()
 
     rows = []
 
@@ -478,11 +609,14 @@ def budget_utilization_report(user, year, month, *, report_currency=None):
             continue
         sub_sum = sub_forecast_sum(cat_budgets, subs)
         gb = group_budgets.get(g.pk)
-        effective = effective_group_forecast(gb, sub_sum)
+        committed = installments.get(g.pk) or Decimal("0")
+        effective = effective_group_forecast(gb, sub_sum) + committed
         group_actual = sum((actuals.get(c.pk) or Decimal("0")) for c in subs)
+        group_commitment_actual = sum((commitment_actuals.get(c.pk) or Decimal("0")) for c in subs)
         has_sub_budgets = any(cat.pk in cat_budgets for cat in subs)
         if effective <= 0 and group_actual <= 0 and not gb and not has_sub_budgets:
             continue
+        placed_installments.add(g.pk)
 
         util = utilization_pct(group_actual, effective)
         warn_pct, critical_pct, email_enabled = _threshold_for(uid, None)
@@ -494,6 +628,10 @@ def budget_utilization_report(user, year, month, *, report_currency=None):
             "forecast": effective,
             "forecast_explicit": (gb.forecast if gb and (gb.forecast or Decimal("0")) > Decimal("0") else None),
             "forecast_from_subs": sub_sum,
+            # Part of forecast / actual that is commitment installments.
+            "forecast_commitments": committed,
+            "actual_commitments": group_commitment_actual,
+            "is_fixed": g.pk in fixed_groups,
             "actual": group_actual,
             "remaining": effective - group_actual,
             "variance": budget_variance(group_actual, effective),
@@ -530,7 +668,37 @@ def budget_utilization_report(user, year, month, *, report_currency=None):
                 "include_in_total": False,
                 "row_type": "subcategory",
                 "parent_group_id": g.pk,
+                "is_fixed": g.pk in fixed_groups,
             })
+
+    # Commitments without a category (or whose category is gone) get their own row.
+    loose_forecast = sum(
+        (amount for gid, amount in installments.items() if gid not in placed_installments),
+        Decimal("0"),
+    )
+    loose_actual = actuals.get(COMMITMENTS_CATEGORY_ID) or Decimal("0")
+    if loose_forecast > 0 or loose_actual > 0:
+        util = utilization_pct(loose_actual, loose_forecast)
+        warn_pct, critical_pct, email_enabled = _threshold_for(uid, None)
+        rows.append({
+            "category_id": COMMITMENTS_ROW_ID,
+            "category_name": "Commitments",
+            "group_name": "Commitments",
+            "forecast": loose_forecast,
+            "forecast_commitments": loose_forecast,
+            "actual_commitments": loose_actual,
+            "is_fixed": False,
+            "actual": loose_actual,
+            "remaining": loose_forecast - loose_actual,
+            "variance": budget_variance(loose_actual, loose_forecast),
+            "utilization_pct": util,
+            "status": utilization_status(util, warn_pct, critical_pct),
+            "warn_pct": warn_pct,
+            "critical_pct": critical_pct,
+            "email_enabled": email_enabled,
+            "include_in_total": True,
+            "row_type": "group",
+        })
 
     unmapped = actuals.get(UNMAPPED_CATEGORY_ID) or Decimal("0")
     if unmapped > 0:
@@ -560,8 +728,23 @@ def budget_utilization_report(user, year, month, *, report_currency=None):
     warn_pct, critical_pct, _ = _threshold_for(uid, None)
     overall_status = utilization_status(overall_util, warn_pct, critical_pct)
 
+    # Day-to-day part of the budget: without fixed categories and commitment installments.
+    fixed_forecast = fixed_actual = Decimal("0")
+    for r in rows:
+        if not r.get("include_in_total", True):
+            continue
+        if r.get("is_fixed"):
+            fixed_forecast += r["forecast"]
+            fixed_actual += r["actual"]
+        else:
+            fixed_forecast += r.get("forecast_commitments") or Decimal("0")
+            fixed_actual += r.get("actual_commitments") or Decimal("0")
+
     return {
         "report_currency": report_currency or "USD",
+        "commitments_in_budget": in_budget,
+        "variable_forecast": total_forecast - fixed_forecast,
+        "variable_actual": total_actual - fixed_actual,
         "rows": rows,
         "total_forecast": total_forecast,
         "total_actual": total_actual,

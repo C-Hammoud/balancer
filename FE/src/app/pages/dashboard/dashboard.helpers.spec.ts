@@ -5,6 +5,7 @@ import {
   previousMonthRow,
   savingsRate,
   spendingPace,
+  spendingParts,
   upcomingDue,
 } from './dashboard.helpers';
 
@@ -47,14 +48,34 @@ describe('dashboard helpers', () => {
 
   it('spendingPace projects the month in progress and averages past months', () => {
     const today = new Date(2026, 10, 10); // 10 Nov 2026
-    const now = spendingPace('1000', 2026, 11, today);
+    const now = spendingPace({ variable: 1000, fixedSpent: 0, fixedDue: 0 }, 2026, 11, today);
     expect(now.isCurrentMonth).toBeTrue();
     expect(now.dailyAverage).toBeCloseTo(100);
     expect(now.projected).toBeCloseTo(3000);
-    const past = spendingPace('3100', 2026, 10, today);
+    const past = spendingPace({ variable: 3100, fixedSpent: 0, fixedDue: 0 }, 2026, 10, today);
     expect(past.isCurrentMonth).toBeFalse();
     expect(past.dailyAverage).toBeCloseTo(100);
     expect(past.projected).toBeNull();
+  });
+
+  it('spendingPace leaves fixed spending out of the daily rate and adds it once', () => {
+    const today = new Date(2026, 11, 6); // 6 Dec 2026
+    // 8,322 spent: 3,750 family transfer + 1,623 commitments are fixed; 500 still due.
+    const p = spendingPace({ variable: 2949, fixedSpent: 5373, fixedDue: 500 }, 2026, 12, today);
+    expect(p.dailyAverage).toBeCloseTo(491.5);
+    expect(p.variableProjected).toBeCloseTo(15236.5);
+    expect(p.fixed).toBeCloseTo(5873);
+    expect(p.projected).toBeCloseTo(21109.5);
+  });
+
+  it('spendingParts reads the API split, or counts everything as day-to-day without it', () => {
+    expect(spendingParts({ expense_total: '-120', pace: undefined })).toEqual({ variable: 120, fixedSpent: 0, fixedDue: 0 });
+    expect(
+      spendingParts({
+        expense_total: '300',
+        pace: { fixed_spent: '200', variable_spent: '100', fixed_due: '50', variable_forecast: '0', variable_actual: '0' },
+      })
+    ).toEqual({ variable: 100, fixedSpent: 200, fixedDue: 50 });
   });
 
   it('budgetProgress caps the bar and maps the status to a tone', () => {

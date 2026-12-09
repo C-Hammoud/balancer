@@ -13,7 +13,7 @@ from django.utils import timezone
 from .alert_state import RESOLUTION_AUTO, RESOLUTION_USER, alert_is_snoozed
 from .commitment_schedule import ensure_schedule
 from .store import BudgetAlertFS, CommitmentFS
-from .services import UNMAPPED_CATEGORY_ID, budget_utilization_report, _user_id
+from .services import COMMITMENTS_ROW_ID, UNMAPPED_CATEGORY_ID, budget_utilization_report, _user_id
 
 logger = logging.getLogger(__name__)
 
@@ -132,7 +132,7 @@ def evaluate_budget_alerts(user, year=None, month=None):
     for row in report["rows"]:
         cat_id = row["category_id"]
         # Never raise utilization alerts for synthetic commitment categories
-        if str(cat_id or "").startswith("commitment:"):
+        if str(cat_id or "").startswith("commitment:") or cat_id == COMMITMENTS_ROW_ID:
             continue
         util = row.get("utilization_pct")
         status = row.get("status") or "ok"

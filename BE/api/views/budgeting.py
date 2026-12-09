@@ -30,6 +30,7 @@ from api.utils import decimal_to_json, transaction_to_dict, trigger_budget_alert
 from api.currency import convert_if_needed, resolve_report_currency
 from budgeting import import_templates, report_export
 from budgeting.alert_state import alert_is_snoozed, alert_state
+from budgeting.budget_settings import get_budget_settings, save_budget_settings
 from budgeting.category_access import (
     can_edit,
     get_visible_category,
@@ -79,6 +80,7 @@ from budgeting.models import GoalStatus
 from budgeting.plan_triggers import on_commitment_change
 from budgeting.services import (
     actual_expense_total,
+    spending_split,
     actual_income_total,
     apply_merchant_link_to_transactions,
     budget_utilization_report,
@@ -218,6 +220,40 @@ def _commitment_payment_category(user, commitment, data):
     return sub, None
 
 
+class BudgetSettingsView(APIView):
+    """Budget settings: commitments in the budget, and fixed parent categories."""
+
+    def get(self, request):
+        return Response(get_budget_settings(request.user))
+
+    def patch(self, request):
+        data = request.data or {}
+        errors = {}
+        commitments_in_budget = None
+        if "commitments_in_budget" in data:
+            value = data.get("commitments_in_budget")
+            if not isinstance(value, bool):
+                errors["commitments_in_budget"] = ["Must be true or false."]
+            commitments_in_budget = value
+        fixed_group_ids = None
+        if "fixed_group_ids" in data:
+            value = data.get("fixed_group_ids")
+            if not isinstance(value, list) or not all(isinstance(x, (str, int)) for x in value):
+                errors["fixed_group_ids"] = ["Must be a list of category ids."]
+            fixed_group_ids = [str(x) for x in value] if isinstance(value, list) else None
+        if errors:
+            return Response(errors, status=status.HTTP_400_BAD_REQUEST)
+        saved = save_budget_settings(
+            request.user,
+            commitments_in_budget=commitments_in_budget,
+            fixed_group_ids=fixed_group_ids,
+        )
+        # Budgets changed shape: recompute this month's utilization alerts.
+        today = date.today()
+        refresh_alerts_for_user(request.user, today.year, today.month, force=True)
+        return Response(saved)
+
+
 class BudgetingDashboardView(APIView):
     def get(self, request):
         today = date.today()
@@ -229,6 +265,9 @@ class BudgetingDashboardView(APIView):
         )
         report = budget_utilization_report(
             request.user, year, month, report_currency=report_currency
+        )
+        pace = spending_split(
+            request.user, year, month, report_currency=report_currency, report=report
         )
         open_alerts = [
             a for a in BudgetAlertFS.list_by_user(user_id(request.user), open_only=True, limit=200)
@@ -245,6 +284,8 @@ class BudgetingDashboardView(APIView):
             "expense_total": actual_expense_total(
                 request.user, year, month, report_currency=report_currency
             ),
+            "pace": pace,
+            "budget_settings": get_budget_settings(request.user),
             "open_alerts": [
                 {
                     "id": a.pk,

@@ -1,4 +1,4 @@
-import { Commitment, UtilizationRow, YearlyMonthRow, YearlyOverview } from '../../core/models';
+import { BudgetDashboard, Commitment, UtilizationRow, YearlyMonthRow, YearlyOverview } from '../../core/models';
 
 /** API amounts arrive as decimal strings; anything unreadable counts as 0. */
 export function num(value: string | number | null | undefined): number {
@@ -24,27 +24,56 @@ export function daysInMonth(year: number, month: number): number {
   return new Date(year, month, 0).getDate();
 }
 
+/** A month's spending, split for the daily rate. */
+export interface SpendingParts {
+  /** Day-to-day spending: the daily rate applies to it. */
+  variable: number;
+  /** Fixed spending already paid (commitment payments, fixed categories). */
+  fixedSpent: number;
+  /** Fixed money still expected this month. */
+  fixedDue: number;
+}
+
 export interface SpendingPace {
+  /** Day-to-day spending per day (fixed spending left out). */
   dailyAverage: number;
-  /** Month-end spend at the current daily rate; only for the month in progress. */
+  /** Fixed spending for the month: paid so far, plus what is still due for the month in progress. */
+  fixed: number;
+  /** Day-to-day spending at the current daily rate until month end; only for the month in progress. */
+  variableProjected: number | null;
+  /** Month-end spend: projected day-to-day spending plus fixed spending; only for the month in progress. */
   projected: number | null;
   isCurrentMonth: boolean;
 }
 
+/** The dashboard's spending split, or all expenses as day-to-day spending when the API has none. */
+export function spendingParts(dash: Pick<BudgetDashboard, 'expense_total' | 'pace'>): SpendingParts {
+  const p = dash.pace;
+  if (!p) return { variable: Math.abs(num(dash.expense_total)), fixedSpent: 0, fixedDue: 0 };
+  return {
+    variable: Math.abs(num(p.variable_spent)),
+    fixedSpent: Math.abs(num(p.fixed_spent)),
+    fixedDue: Math.max(0, num(p.fixed_due)),
+  };
+}
+
 /**
- * Spending pace for a month. The month in progress is divided by the days so far and projected
- * to its full length; a past (or future) month is divided by all of its days.
+ * Spending pace for a month. Fixed spending is paid in lumps, so only day-to-day spending gives the
+ * daily rate. The month in progress is divided by the days so far and projected to its full length,
+ * then fixed spending (paid and still due) is added; a past (or future) month is divided by all of its days.
  */
-export function spendingPace(expense: string | number | null | undefined, year: number, month: number, today: Date): SpendingPace {
-  const spent = Math.abs(num(expense));
+export function spendingPace(spent: SpendingParts, year: number, month: number, today: Date): SpendingPace {
+  const variable = Math.abs(spent.variable);
   const total = daysInMonth(year, month);
   const isCurrentMonth = today.getFullYear() === year && today.getMonth() + 1 === month;
   if (isCurrentMonth) {
     const elapsed = Math.max(1, today.getDate());
-    const dailyAverage = spent / elapsed;
-    return { dailyAverage, projected: dailyAverage * total, isCurrentMonth };
+    const dailyAverage = variable / elapsed;
+    const variableProjected = dailyAverage * total;
+    const fixed = spent.fixedSpent + spent.fixedDue;
+    return { dailyAverage, fixed, variableProjected, projected: variableProjected + fixed, isCurrentMonth };
   }
-  return { dailyAverage: spent / total, projected: null, isCurrentMonth };
+  return { dailyAverage: variable / total, fixed: spent.fixedSpent, variableProjected: null, projected: null, isCurrentMonth };
 }
 
 export type ProgressTone = 'ok' | 'warn' | 'critical' | 'none';

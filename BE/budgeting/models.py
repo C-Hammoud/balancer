@@ -631,6 +631,10 @@ class UserPreferences(models.Model):
     timezone = models.CharField(max_length=64, blank=True, default="")
     country = models.CharField(max_length=8, blank=True, default="")
     default_currency = models.CharField(max_length=3, default="USD")
+    # Budget settings: add commitment installments to the monthly budget; parent categories whose
+    # spending is fixed (left out of the daily spending rate).
+    commitments_in_budget = models.BooleanField(default=False)
+    fixed_group_ids = models.JSONField(default=list, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
 

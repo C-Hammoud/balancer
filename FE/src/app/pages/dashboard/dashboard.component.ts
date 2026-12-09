@@ -25,6 +25,7 @@ import {
   BudgetProgress,
   SpendingPace,
   budgetProgress,
+  spendingParts,
   num,
   percentChange,
   previousMonthRow,
@@ -288,15 +289,24 @@ export class DashboardComponent implements OnInit {
 
   pace(): SpendingPace | null {
     const b = this.budget();
-    return b ? spendingPace(b.expense_total, this.year, this.month, new Date()) : null;
+    return b ? spendingPace(spendingParts(b), this.year, this.month, new Date()) : null;
   }
 
-  /** Projected month-end spend minus the month's total budget; null without a budget. */
+  /**
+   * Projected day-to-day spending minus the day-to-day budget (fixed spending is budgeted as it is);
+   * null without a budget.
+   */
   paceBudgetGap(): number | null {
     const p = this.pace();
-    const forecast = num(this.budget()?.report?.total_forecast);
-    if (!p?.projected || forecast <= 0) return null;
-    return p.projected - forecast;
+    const report = this.budget()?.report;
+    const forecast = num(report?.variable_forecast ?? report?.total_forecast);
+    if (p?.variableProjected == null || forecast <= 0) return null;
+    return p.variableProjected - forecast;
+  }
+
+  /** Commitment installments included in a category's budget. */
+  rowCommitments(row: UtilizationRow): number {
+    return num(row.forecast_commitments);
   }
 
   absAmount(value: number): number {

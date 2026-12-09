@@ -102,6 +102,7 @@ from api.views.budgeting import (
     BudgetDetailView,
     BudgetGroupDetailView,
     BudgetingDashboardView,
+    BudgetSettingsView,
     BudgetListView,
     CategoryDetailView,
     CategoryGroupListView,
@@ -161,6 +162,7 @@ urlpatterns = [
     path("auth/me/", MeView.as_view(), name="auth-me"),
     # Budgeting — reports
     path("budgeting/dashboard/", BudgetingDashboardView.as_view(), name="budget-dashboard"),
+    path("budgeting/settings/", BudgetSettingsView.as_view(), name="budget-settings"),
     path("budgeting/yearly/", YearlyOverviewView.as_view(), name="budget-yearly"),
     path("budgeting/utilization/", UtilizationReportView.as_view(), name="budget-utilization"),
     path("budgeting/categories/", CategoryGroupListView.as_view(), name="budget-categories"),

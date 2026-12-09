@@ -1473,6 +1473,8 @@ class UserPreferencesFS(SqliteAdapterMixin):
     timezone: str = ""
     country: str = ""
     default_currency: str = "USD"
+    commitments_in_budget: bool = False
+    fixed_group_ids: List[str] = field(default_factory=list)
     updated_at: Optional[datetime] = None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -1481,6 +1483,8 @@ class UserPreferencesFS(SqliteAdapterMixin):
             "timezone": self.timezone or "",
             "country": self.country or "",
             "default_currency": self.default_currency or "USD",
+            "commitments_in_budget": bool(self.commitments_in_budget),
+            "fixed_group_ids": [str(x) for x in (self.fixed_group_ids or [])],
             "updated_at": self.updated_at,
         }
 
@@ -1492,6 +1496,8 @@ class UserPreferencesFS(SqliteAdapterMixin):
             timezone=obj.timezone or "",
             country=obj.country or "",
             default_currency=obj.default_currency or "USD",
+            commitments_in_budget=bool(obj.commitments_in_budget),
+            fixed_group_ids=[str(x) for x in (obj.fixed_group_ids or [])],
             updated_at=obj.updated_at,
         )
 
@@ -1502,6 +1508,8 @@ class UserPreferencesFS(SqliteAdapterMixin):
         o.timezone = data.get("timezone", "") or ""
         o.country = data.get("country", "") or ""
         o.default_currency = data.get("default_currency", "USD") or "USD"
+        o.commitments_in_budget = bool(data.get("commitments_in_budget", False))
+        o.fixed_group_ids = [str(x) for x in (data.get("fixed_group_ids") or [])]
         o.updated_at = _as_datetime(data.get("updated_at"))
         return o
 
@@ -1522,6 +1530,8 @@ class UserPreferencesFS(SqliteAdapterMixin):
                 "timezone": self.timezone or "",
                 "country": self.country or "",
                 "default_currency": self.default_currency or "USD",
+                "commitments_in_budget": bool(self.commitments_in_budget),
+                "fixed_group_ids": [str(x) for x in (self.fixed_group_ids or [])],
             },
         )
         self.pk = _str_pk(user.pk)

@@ -145,10 +145,20 @@ export interface UtilizationRow {
   include_in_total?: boolean;
   row_type?: string;
   parent_group_id?: string;
+  /** Part of forecast / actual that is commitment installments. */
+  forecast_commitments?: string;
+  actual_commitments?: string;
+  /** Fixed category: its spending is left out of the daily spending rate. */
+  is_fixed?: boolean;
 }
 
 export interface UtilizationReport {
   report_currency?: string;
+  /** Commitment installments are added to their category's budget. */
+  commitments_in_budget?: boolean;
+  /** Day-to-day part of the budget: without fixed categories and commitment installments. */
+  variable_forecast?: string;
+  variable_actual?: string;
   rows: UtilizationRow[];
   total_forecast: string;
   total_actual: string;
@@ -165,7 +175,25 @@ export interface BudgetDashboard {
   report: UtilizationReport;
   income_total: string;
   expense_total: string;
+  /** Spending split for the daily rate: fixed spending (commitments, fixed categories) is paid in lumps. */
+  pace?: MonthPace;
+  budget_settings?: BudgetSettings;
   open_alerts: BudgetAlert[];
+}
+
+export interface MonthPace {
+  fixed_spent: string;
+  variable_spent: string;
+  /** Fixed money still expected this month (outstanding installments, rest of fixed budgets). */
+  fixed_due: string;
+  variable_forecast: string;
+  variable_actual: string;
+}
+
+export interface BudgetSettings {
+  commitments_in_budget: boolean;
+  /** Parent categories whose spending is fixed (left out of the daily spending rate). */
+  fixed_group_ids: string[];
 }
 
 export interface YearlyMonthRow {

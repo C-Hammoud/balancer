@@ -54,6 +54,16 @@
   </article>
 </section>
 
+<label class="budget-option">
+  <input type="checkbox" [checked]="commitmentsInBudget()" [disabled]="savingSettings()"
+         (change)="setCommitmentsInBudget($any($event.target).checked)" />
+  <span>
+    Add commitment installments to my budget
+    <small class="muted">Each installment due this month counts in its category's budget. Commitment payments
+      are never part of the daily spending average.</small>
+  </span>
+</label>
+
 @switch (mode()) {
   @case ('loading') {
     <p class="muted">Loading {{ monthName() }}…</p>

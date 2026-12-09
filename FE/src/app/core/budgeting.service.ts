@@ -3,6 +3,7 @@ import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import {
+  BudgetSettings,
   AppNotification,
   BudgetPlan,
   IncomeStream,
@@ -78,6 +79,14 @@ export class BudgetingService {
   dashboard(year: number, month: number): Observable<BudgetDashboard> {
     const params = new HttpParams().set('year', year).set('month', month);
     return this.http.get<BudgetDashboard>(`${this.api}/dashboard/`, { params });
+  }
+
+  budgetSettings(): Observable<BudgetSettings> {
+    return this.http.get<BudgetSettings>(`${this.api}/settings/`);
+  }
+
+  updateBudgetSettings(payload: Partial<BudgetSettings>): Observable<BudgetSettings> {
+    return this.http.patch<BudgetSettings>(`${this.api}/settings/`, payload);
   }
 
   yearly(year: number): Observable<YearlyOverview> {

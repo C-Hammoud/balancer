@@ -6,6 +6,7 @@ import { BudgetingService } from '../../core/budgeting.service';
 import { FinanceDataRefreshService } from '../../core/finance-data-refresh.service';
 import { BudgetDashboard, PersonalBudget } from '../../core/models';
 import { formatAmount } from '../amount.pipe';
+import { spendingPace, spendingParts } from '../../pages/dashboard/dashboard.helpers';
 
 type Pace = 'none' | 'ok' | 'fast' | 'over';
 
@@ -62,10 +63,20 @@ export class MonthQuestionsComponent implements OnInit {
   perDay = computed(() => (this.daysLeft > 0 ? this.left() / this.daysLeft : 0));
   usedPct = computed(() => (this.budget() > 0 ? (this.spent() / this.budget()) * 100 : 0));
 
+  /**
+   * Day-to-day part of the budget (without fixed categories and commitment installments): fixed
+   * spending is paid in lumps, so only day-to-day spending is compared with the time gone.
+   */
+  dayBudget = computed(() => Number(this.data()?.report?.variable_forecast ?? this.budget()) || 0);
+  daySpent = computed(() => Number(this.data()?.report?.variable_actual ?? this.spent()) || 0);
+  /** True when part of the budget is fixed, so the pace reads the day-to-day part only. */
+  hasFixed = computed(() => this.dayBudget() !== this.budget() || this.daySpent() !== this.spent());
+  dayUsedPct = computed(() => (this.dayBudget() > 0 ? (this.daySpent() / this.dayBudget()) * 100 : this.usedPct()));
+
   pace = computed<Pace>(() => {
     if (this.budget() <= 0) return 'none';
     if (this.usedPct() > 100) return 'over';
-    return this.usedPct() > this.monthPct + 10 ? 'fast' : 'ok';
+    return this.dayUsedPct() > this.monthPct + 10 ? 'fast' : 'ok';
   });
 
   paceLabel = computed(() => {
@@ -81,8 +92,15 @@ export class MonthQuestionsComponent implements OnInit {
     }
   });
 
-  /** Spending at the current daily rate until month end (shown from day 5, when the rate means something). */
-  projected = computed(() => (this.day >= 5 ? (this.spent() / this.day) * this.daysInMonth : null));
+  /**
+   * Month-end spending: day-to-day spending at the current daily rate plus fixed spending
+   * (shown from day 5, when the rate means something).
+   */
+  projected = computed(() => {
+    const d = this.data();
+    if (!d || this.day < 5) return null;
+    return spendingPace(spendingParts(d), this.year, this.month, this.today).projected;
+  });
 
   /** Categories at or past their limit this month. */
   overCategories = computed(() =>

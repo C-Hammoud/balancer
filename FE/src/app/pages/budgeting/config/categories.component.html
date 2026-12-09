@@ -78,6 +78,11 @@
             <div>
               <h2>{{ g.name }}</h2>
               <small class="muted">Category · order {{ g.order }}</small>
+              <label class="fixed-toggle" title="Paid in lumps (rent, a family transfer…): left out of the daily spending average">
+                <input type="checkbox" [checked]="isFixed(g.id)" [disabled]="savingFixed()"
+                       (change)="toggleFixed(g, $any($event.target).checked)" />
+                Fixed (not daily spending)
+              </label>
             </div>
             <div class="row-actions">
               <button type="button" class="btn ghost" (click)="startEditGroup(g)">Edit</button>

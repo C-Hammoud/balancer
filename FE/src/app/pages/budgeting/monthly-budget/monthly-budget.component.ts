@@ -157,8 +157,33 @@ export class MonthlyBudgetComponent implements OnInit {
       .map(([key, label, amount]) => ({ key, label, amount, pct: Math.min((amount / income) * 100, 100) }));
   });
 
+  /** Budget setting: commitment installments are added to their category's budget. */
+  commitmentsInBudget = signal(false);
+  savingSettings = signal(false);
+
+  setCommitmentsInBudget(on: boolean): void {
+    this.commitmentsInBudget.set(on);
+    this.savingSettings.set(true);
+    this.api.updateBudgetSettings({ commitments_in_budget: on }).subscribe({
+      next: (s) => {
+        this.commitmentsInBudget.set(s.commitments_in_budget);
+        this.savingSettings.set(false);
+        this.toast.success(on ? 'Commitments are now part of your budget.' : 'Commitments are no longer part of your budget.');
+      },
+      error: () => {
+        this.commitmentsInBudget.set(!on);
+        this.savingSettings.set(false);
+        this.toast.error('Could not save the setting.');
+      },
+    });
+  }
+
   ngOnInit(): void {
     const id = this.route.snapshot.queryParamMap.get('id');
+    this.api.budgetSettings().subscribe({
+      next: (s) => this.commitmentsInBudget.set(s.commitments_in_budget),
+      error: () => {},
+    });
     this.loadIncome();
     this.loadBuckets();
     if (id) {
