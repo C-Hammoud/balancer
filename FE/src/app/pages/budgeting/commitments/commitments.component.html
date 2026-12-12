@@ -3,55 +3,16 @@
     <h1>Commitments</h1>
     <p>Loans and recurring obligations — open a commitment to see due dates, payment dates, and progress.</p>
   </div>
-  <button type="button" class="btn primary" (click)="toggleForm()">
-    {{ showForm() ? 'Close' : 'Add commitment' }}
-  </button>
+  <button type="button" class="btn primary" (click)="openAdd()">Add commitment</button>
 </section>
 
-@if (showForm()) {
-  <form class="panel form" [formGroup]="form" (ngSubmit)="submit()">
-    <label>Name <input formControlName="name" /></label>
-    <label>Principal <input type="number" step="0.01" formControlName="amount" /></label>
-    <label>
-      Currency <span class="req">*</span>
-      <select formControlName="currency">
-        @for (cur of currencyOptions(); track cur.code) {
-          <option [value]="cur.code">{{ cur.code }} — {{ cur.label }}</option>
-        }
-      </select>
-    </label>
-    <label>
-      Category <span class="req">*</span>
-      <select formControlName="category_id">
-        <option value="">— Select category —</option>
-        @for (g of groups(); track g.id) {
-          <option [value]="g.id">{{ g.name }}</option>
-        }
-      </select>
-      <small class="muted">Its payments count in this budget category.</small>
-    </label>
-    <label>Start date <input type="date" formControlName="start_date" /></label>
-    <label>Term (months) <input type="number" formControlName="term_months" /></label>
-    <label>
-      Frequency
-      <select formControlName="frequency">
-        <option value="monthly">Monthly</option>
-        <option value="quarterly">Quarterly</option>
-        <option value="yearly">Yearly</option>
-      </select>
-    </label>
-    <label>Payment amount <input type="number" step="0.01" formControlName="payment_amount" /></label>
-    <label>Balloon <input type="number" step="0.01" formControlName="balloon" /></label>
-    <label class="check">
-      <input type="checkbox" formControlName="reminder_enabled" />
-      Email payment reminders
-    </label>
-    <label>
-      Remind (days before due)
-      <input type="number" formControlName="reminder_days_before" min="0" max="90" />
-    </label>
-    <button type="submit" class="btn primary">Save &amp; open</button>
-  </form>
+@if (dialog() !== undefined) {
+  <app-commitment-form-dialog
+    [commitment]="dialog() ?? null"
+    [groups]="groups()"
+    (saved)="onSaved($event)"
+    (closed)="closeDialog()"
+  />
 }
 
 @if (loading()) {
@@ -100,6 +61,7 @@
             <td>{{ c.remaining_principal | amount }} {{ c.currency || 'USD' }}</td>
             <td class="actions">
               <a class="btn ghost" [routerLink]="['/budgeting/commitments', c.id]" (click)="$event.stopPropagation()">Open</a>
+              <button type="button" class="btn ghost" (click)="edit(c, $event)">Edit</button>
               <button type="button" class="btn ghost danger" (click)="remove(c, $event)">Delete</button>
             </td>
           </tr>

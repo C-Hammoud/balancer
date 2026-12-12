@@ -9,21 +9,57 @@
       <h1>{{ c.name }}</h1>
       <p>{{ c.frequency }} · {{ c.term_months }} months · started {{ c.start_date || '—' }}</p>
     </div>
-    <div class="progress-block">
-      <div class="bar"><div class="fill" [style.width.%]="progressPct()"></div></div>
-      <span>{{ c.payments_completed || 0 }}/{{ c.payments_total || 0 }} payments completed</span>
+    <div class="hero-side">
+      <div class="progress-block">
+        <div class="bar"><div class="fill" [style.width.%]="progressPct()"></div></div>
+        <span>{{ c.payments_completed || 0 }}/{{ c.payments_total || 0 }} payments completed</span>
+      </div>
+      <button type="button" class="btn primary" (click)="openEdit()">Edit commitment</button>
     </div>
   </section>
 
+  @if (editing()) {
+    <app-commitment-form-dialog
+      [commitment]="c"
+      [groups]="groups()"
+      (saved)="onEdited()"
+      (closed)="editing.set(false)"
+    />
+  }
+
   <div class="stats">
+    @if (+(c.total_amount || 0) > 0) {
+      <article class="stat">
+        <span>Total amount</span>
+        <strong>{{ c.total_amount | amount }} {{ c.currency || 'USD' }}</strong>
+      </article>
+    }
     <article class="stat">
       <span>Principal</span>
       <strong>{{ c.amount | amount }} {{ c.currency || 'USD' }}</strong>
     </article>
+    @if (+(c.down_payment || 0) > 0) {
+      <article class="stat">
+        <span>Down payment</span>
+        <strong>{{ c.down_payment | amount }} {{ c.currency || 'USD' }}</strong>
+        <small>
+          <span class="pill" [class.ok]="c.down_payment_paid" [class.warn]="!c.down_payment_paid">
+            {{ c.down_payment_paid ? 'paid' : 'due' }}
+          </span>
+        </small>
+      </article>
+    }
     <article class="stat">
       <span>Installment</span>
       <strong>{{ c.payment_amount | amount }} {{ c.currency || 'USD' }}</strong>
     </article>
+    @if (+(c.balloon || 0) > 0) {
+      <article class="stat">
+        <span>Balloon</span>
+        <strong>{{ c.balloon | amount }} {{ c.currency || 'USD' }}</strong>
+        <small>with the last installment</small>
+      </article>
+    }
     <article class="stat">
       <span>Remaining</span>
       <strong>{{ c.remaining_principal | amount }} {{ c.currency || 'USD' }}</strong>
@@ -93,8 +129,14 @@
         </thead>
         <tbody>
           @for (line of filteredSchedule(); track line.id) {
-            <tr [class.overdue]="line.is_overdue" [class.paid]="line.status === 'paid'">
-              <td>{{ line.sequence }}</td>
+            <tr [class.overdue]="line.is_overdue" [class.paid]="line.status === 'paid'" [class.down-payment]="isDownPayment(line)">
+              <td>
+                @if (isDownPayment(line)) {
+                  <span class="pill dp" title="Down payment">DP</span>
+                } @else {
+                  {{ line.sequence }}
+                }
+              </td>
               <td>
                 <input
                   type="date"
@@ -132,7 +174,10 @@
                   <span class="muted">—</span>
                 }
               </td>
-              <td>{{ line.amount | amount }}</td>
+              <td>
+                {{ line.amount | amount }}
+                @if (isDownPayment(line)) { <small>Down payment</small> }
+              </td>
               <td>
                 <span
                   class="pill"

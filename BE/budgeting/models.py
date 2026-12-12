@@ -254,6 +254,11 @@ class Commitment(models.Model):
         default=Decimal("0"),
         help_text="Balloon payment at end if any",
     )
+    # Price of the financed item; down payment defaults to total_amount - amount (principal).
+    total_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    down_payment = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    # Due date of the down-payment line; start_date when empty.
+    down_payment_date = models.DateField(null=True, blank=True)
     currency = models.CharField(max_length=3, default="USD")
     # Parent budget category (CategoryGroup id) its payments count in; "" until chosen.
     category_id = models.CharField(max_length=64, blank=True, default="")
@@ -293,6 +298,8 @@ class CommitmentScheduleLine(models.Model):
         default=ScheduleStatus.OUTSTANDING,
     )
     sequence = models.PositiveSmallIntegerField(default=0)
+    # "installment" or "down_payment" (the down-payment line uses sequence 0).
+    kind = models.CharField(max_length=16, default="installment")
     paid_date = models.DateField(null=True, blank=True)
     reminder_sent = models.BooleanField(default=False)
 

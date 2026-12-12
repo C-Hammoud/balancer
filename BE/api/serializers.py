@@ -356,7 +356,11 @@ class CommitmentSerializer(serializers.Serializer):
     term_months = serializers.IntegerField()
     frequency = serializers.ChoiceField(choices=Frequency.choices)
     payment_amount = serializers.DecimalField(max_digits=12, decimal_places=2)
-    balloon = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, default=0)
+    balloon = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, default=0, min_value=0)
+    # Price of the financed item; the down payment defaults to total_amount - amount.
+    total_amount = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, default=0, min_value=0)
+    down_payment = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, min_value=0)
+    down_payment_date = serializers.DateField(required=False, allow_null=True)
     currency = serializers.ChoiceField(choices=CURRENCY_CHOICES, required=False, default="USD")
     # Parent budget category its payments count in (checked against the user's categories in the view).
     category_id = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")

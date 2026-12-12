@@ -6,11 +6,12 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { BudgetingService } from '../../../core/budgeting.service';
 import { BudgetGroup, Commitment, CommitmentScheduleLine } from '../../../core/models';
 import { ToastService } from '../../../core/toast.service';
+import { CommitmentFormDialogComponent } from './commitment-form-dialog.component';
 
 @Component({
   selector: 'app-commitment-detail',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, RouterLink, AmountPipe],
+  imports: [CommonModule, ReactiveFormsModule, RouterLink, AmountPipe, CommitmentFormDialogComponent],
   templateUrl: './commitment-detail.component.html',
   styleUrl: './commitment-detail.component.scss',
 })
@@ -27,6 +28,7 @@ export class CommitmentDetailComponent implements OnInit {
   filter: 'upcoming' | 'all' | 'paid' = 'upcoming';
   payingId = signal<string | null>(null);
   groups = signal<BudgetGroup[]>([]);
+  editing = signal(false);
 
   reminderForm = this.fb.nonNullable.group({
     /** Parent budget category the payments count in. */
@@ -99,7 +101,7 @@ export class CommitmentDetailComponent implements OnInit {
     const paymentDate = this.payForm.getRawValue().payment_date;
     this.api.markCommitmentPaid(c.id, line.id, paymentDate).subscribe({
       next: () => {
-        this.toast.success(`Payment #${line.sequence} recorded.`);
+        this.toast.success(`${this.lineName(line)} recorded.`);
         this.payingId.set(null);
         this.load(c.id);
       },
@@ -116,7 +118,7 @@ export class CommitmentDetailComponent implements OnInit {
     if (!c) return;
     this.api.unmarkCommitmentPaid(c.id, line.id).subscribe({
       next: () => {
-        this.toast.success(`Payment #${line.sequence} set back to outstanding.`);
+        this.toast.success(`${this.lineName(line)} set back to outstanding.`);
         this.load(c.id);
       },
       error: (err) => this.toast.fromHttpError(err, 'Could not update payment.'),
@@ -175,6 +177,24 @@ export class CommitmentDetailComponent implements OnInit {
       },
       error: (err) => this.toast.fromHttpError(err, 'Could not regenerate schedule.'),
     });
+  }
+
+  openEdit(): void {
+    this.editing.set(true);
+  }
+
+  onEdited(): void {
+    this.editing.set(false);
+    const c = this.commitment();
+    if (c) this.load(c.id);
+  }
+
+  isDownPayment(line: CommitmentScheduleLine): boolean {
+    return line.kind === 'down_payment';
+  }
+
+  lineName(line: CommitmentScheduleLine): string {
+    return this.isDownPayment(line) ? 'Down payment' : `Payment #${line.sequence}`;
   }
 
   progressPct(): number {

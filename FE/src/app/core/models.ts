@@ -666,6 +666,13 @@ export interface Commitment {
   frequency: string;
   payment_amount: string;
   balloon: string;
+  /** Price of the financed item (0 when not given). */
+  total_amount?: string;
+  /** Paid up front: its own schedule line (kind 'down_payment'). */
+  down_payment?: string;
+  /** Due date of the down-payment line; start_date when null. */
+  down_payment_date?: string | null;
+  down_payment_paid?: boolean;
   remaining_principal: string;
   reminder_enabled?: boolean;
   reminder_days_before?: number;
@@ -684,6 +691,10 @@ export interface CommitmentScheduleLine {
   id: string;
   commitment_id: string;
   sequence: number;
+  /** 'down_payment' for the down-payment line (sequence 0), else 'installment'. */
+  kind?: 'installment' | 'down_payment';
+  /** 'Down payment' or 'Installment #n'. */
+  label?: string;
   due_date: string | null;
   payment_date?: string | null;
   paid_date: string | null;

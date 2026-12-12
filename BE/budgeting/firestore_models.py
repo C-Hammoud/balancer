@@ -459,6 +459,9 @@ class CommitmentFS(BudgetingFirestoreModel):
     frequency: str = "monthly"
     payment_amount: Decimal = Decimal("0")
     balloon: Decimal = Decimal("0")
+    total_amount: Decimal = Decimal("0")
+    down_payment: Decimal = Decimal("0")
+    down_payment_date: Optional[date] = None
     currency: str = "USD"
     category_id: str = ""
     reminder_enabled: bool = True
@@ -476,6 +479,9 @@ class CommitmentFS(BudgetingFirestoreModel):
             "frequency": self.frequency,
             "payment_amount": str(self.payment_amount),
             "balloon": str(self.balloon),
+            "total_amount": str(self.total_amount or 0),
+            "down_payment": str(self.down_payment or 0),
+            "down_payment_date": self.down_payment_date.isoformat() if self.down_payment_date else None,
             "currency": self.currency or "USD",
             "category_id": self.category_id or "",
             "reminder_enabled": self.reminder_enabled,
@@ -495,6 +501,9 @@ class CommitmentFS(BudgetingFirestoreModel):
         o.frequency = data.get("frequency", "monthly") or "monthly"
         o.payment_amount = _as_decimal(data.get("payment_amount", "0"))
         o.balloon = _as_decimal(data.get("balloon", "0"))
+        o.total_amount = _as_decimal(data.get("total_amount", "0"))
+        o.down_payment = _as_decimal(data.get("down_payment", "0"))
+        o.down_payment_date = _as_date(data.get("down_payment_date"))
         o.currency = data.get("currency", "USD") or "USD"
         o.category_id = data.get("category_id", "") or ""
         o.reminder_enabled = bool(data.get("reminder_enabled", True))
@@ -527,6 +536,7 @@ class CommitmentScheduleLineFS(BudgetingFirestoreModel):
     sequence: int = 0
     paid_date: Optional[date] = None
     reminder_sent: bool = False
+    kind: str = "installment"  # installment | down_payment
 
     def to_dict(self):
         return {
@@ -535,6 +545,7 @@ class CommitmentScheduleLineFS(BudgetingFirestoreModel):
             "amount": str(self.amount),
             "status": self.status,
             "sequence": self.sequence,
+            "kind": self.kind or "installment",
             "paid_date": self.paid_date.isoformat() if self.paid_date else None,
             "reminder_sent": bool(self.reminder_sent),
         }
@@ -549,6 +560,7 @@ class CommitmentScheduleLineFS(BudgetingFirestoreModel):
         o.sequence = int(data.get("sequence", 0) or 0)
         o.paid_date = _as_date(data.get("paid_date"))
         o.reminder_sent = bool(data.get("reminder_sent", False))
+        o.kind = data.get("kind", "installment") or "installment"
         return o
 
     @classmethod
@@ -584,6 +596,8 @@ class CommitmentScheduleLineFS(BudgetingFirestoreModel):
         Keep one Firestore doc per installment (by sequence, else due_date+amount).
         Deletes duplicate docs left from legacy double schedule generation.
         """
+        down_payments = [l for l in lines if getattr(l, "kind", "") == "down_payment"]
+        lines = [l for l in lines if getattr(l, "kind", "") != "down_payment"]
         by_seq = {}
         for line in lines:
             seq = int(line.sequence or 0)
@@ -619,7 +633,8 @@ class CommitmentScheduleLineFS(BudgetingFirestoreModel):
                 except Exception as e:
                     logger.warning("Failed to delete duplicate schedule line %s: %s", drop.pk, e)
 
-        merged = list(by_seq.values()) + list(by_due.values())
+        # Down-payment lines (sequence 0) are never treated as legacy duplicates.
+        merged = list(by_seq.values()) + list(by_due.values()) + down_payments
         merged.sort(key=lambda x: (x.due_date or date(1970, 1, 1), x.sequence))
         return merged
 

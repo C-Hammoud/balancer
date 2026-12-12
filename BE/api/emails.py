@@ -433,6 +433,7 @@ def send_commitment_reminder_email(
     due_date: str,
     amount: str,
     sequence: int,
+    label: str = "",
 ) -> bool:
     email = (getattr(user, "email", None) or "").strip()
     if not email:
@@ -442,10 +443,11 @@ def send_commitment_reminder_email(
 
     frontend = getattr(settings, "FRONTEND_URL", "http://localhost:4200").rstrip("/")
     commitments_url = f"{frontend}/budgeting/commitments"
+    is_down_payment = label == "Down payment"
 
     content = BrandedEmail(
         subject=f"Payment reminder: {commitment_name}",
-        preheader=f"Installment #{sequence} is due soon.",
+        preheader="The down payment is due soon." if is_down_payment else f"Installment #{sequence} is due soon.",
         headline="Upcoming commitment payment",
         paragraphs=[
             f'A payment for "{commitment_name}" is due soon.',
@@ -453,7 +455,7 @@ def send_commitment_reminder_email(
         detail_rows=[
             ("Due date", due_date),
             ("Amount", str(amount)),
-            ("Installment", f"#{sequence}"),
+            ("Installment", "Down payment" if is_down_payment else f"#{sequence}"),
         ],
         cta=EmailCTA(label="View commitments", url=commitments_url),
         footer_reason="You received this because payment reminders are enabled for this commitment.",

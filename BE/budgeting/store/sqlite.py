@@ -688,6 +688,9 @@ class CommitmentFS(SqliteAdapterMixin):
     frequency: str = "monthly"
     payment_amount: Decimal = Decimal("0")
     balloon: Decimal = Decimal("0")
+    total_amount: Decimal = Decimal("0")
+    down_payment: Decimal = Decimal("0")
+    down_payment_date: Optional[date] = None
     currency: str = "USD"
     category_id: str = ""
     reminder_enabled: bool = True
@@ -705,6 +708,9 @@ class CommitmentFS(SqliteAdapterMixin):
             "frequency": self.frequency,
             "payment_amount": str(self.payment_amount),
             "balloon": str(self.balloon),
+            "total_amount": str(self.total_amount or 0),
+            "down_payment": str(self.down_payment or 0),
+            "down_payment_date": self.down_payment_date.isoformat() if self.down_payment_date else None,
             "currency": self.currency or "USD",
             "category_id": self.category_id or "",
             "reminder_enabled": self.reminder_enabled,
@@ -725,6 +731,9 @@ class CommitmentFS(SqliteAdapterMixin):
             frequency=obj.frequency or "monthly",
             payment_amount=obj.payment_amount,
             balloon=obj.balloon,
+            total_amount=obj.total_amount or Decimal("0"),
+            down_payment=obj.down_payment or Decimal("0"),
+            down_payment_date=obj.down_payment_date,
             currency=obj.currency or "USD",
             category_id=obj.category_id or "",
             reminder_enabled=bool(obj.reminder_enabled),
@@ -744,6 +753,9 @@ class CommitmentFS(SqliteAdapterMixin):
         o.frequency = data.get("frequency", "monthly") or "monthly"
         o.payment_amount = _as_decimal(data.get("payment_amount", "0"))
         o.balloon = _as_decimal(data.get("balloon", "0"))
+        o.total_amount = _as_decimal(data.get("total_amount", "0"))
+        o.down_payment = _as_decimal(data.get("down_payment", "0"))
+        o.down_payment_date = _as_date(data.get("down_payment_date"))
         o.currency = data.get("currency", "USD") or "USD"
         o.category_id = data.get("category_id", "") or ""
         o.reminder_enabled = bool(data.get("reminder_enabled", True))
@@ -765,6 +777,9 @@ class CommitmentFS(SqliteAdapterMixin):
         obj.frequency = self.frequency or "monthly"
         obj.payment_amount = self.payment_amount
         obj.balloon = self.balloon
+        obj.total_amount = self.total_amount or Decimal("0")
+        obj.down_payment = self.down_payment or Decimal("0")
+        obj.down_payment_date = self.down_payment_date
         obj.currency = self.currency or "USD"
         obj.category_id = self.category_id or ""
         obj.reminder_enabled = bool(self.reminder_enabled)
@@ -792,6 +807,7 @@ class CommitmentScheduleLineFS(SqliteAdapterMixin):
     sequence: int = 0
     paid_date: Optional[date] = None
     reminder_sent: bool = False
+    kind: str = "installment"
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -800,6 +816,7 @@ class CommitmentScheduleLineFS(SqliteAdapterMixin):
             "amount": str(self.amount),
             "status": self.status,
             "sequence": self.sequence,
+            "kind": self.kind or "installment",
             "paid_date": self.paid_date.isoformat() if self.paid_date else None,
             "reminder_sent": bool(self.reminder_sent),
         }
@@ -815,6 +832,7 @@ class CommitmentScheduleLineFS(SqliteAdapterMixin):
             sequence=int(obj.sequence or 0),
             paid_date=obj.paid_date,
             reminder_sent=bool(obj.reminder_sent),
+            kind=obj.kind or "installment",
         )
 
     @classmethod
@@ -827,6 +845,7 @@ class CommitmentScheduleLineFS(SqliteAdapterMixin):
         o.sequence = int(data.get("sequence", 0) or 0)
         o.paid_date = _as_date(data.get("paid_date"))
         o.reminder_sent = bool(data.get("reminder_sent", False))
+        o.kind = data.get("kind", "installment") or "installment"
         return o
 
     def save(self):
@@ -839,6 +858,7 @@ class CommitmentScheduleLineFS(SqliteAdapterMixin):
         obj.amount = self.amount
         obj.status = self.status or "outstanding"
         obj.sequence = int(self.sequence or 0)
+        obj.kind = self.kind or "installment"
         obj.paid_date = self.paid_date
         obj.reminder_sent = bool(self.reminder_sent)
         obj.save()

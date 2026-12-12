@@ -1809,6 +1809,16 @@ def _commitment_category_fields(user, c, group_names: dict | None = None) -> dic
     return {"category_id": gid if name else "", "category_name": name}
 
 
+def _commitment_price_fields(c) -> dict:
+    """Total amount (price), down payment and its date of a commitment for the API."""
+    dp_date = getattr(c, "down_payment_date", None)
+    return {
+        "total_amount": getattr(c, "total_amount", None) or Decimal("0"),
+        "down_payment": getattr(c, "down_payment", None) or Decimal("0"),
+        "down_payment_date": dp_date.isoformat() if dp_date else None,
+    }
+
+
 class CommitmentListCreateView(APIView):
     def get(self, request):
         uid = user_id(request.user)
@@ -1835,6 +1845,7 @@ class CommitmentListCreateView(APIView):
                 "frequency": c.frequency,
                 "payment_amount": c.payment_amount,
                 "balloon": c.balloon,
+                **_commitment_price_fields(c),
                 "currency": getattr(c, "currency", None) or "USD",
                 **_commitment_category_fields(request.user, c, group_names),
                 "reminder_enabled": c.reminder_enabled,
@@ -1858,6 +1869,10 @@ class CommitmentListCreateView(APIView):
         category_id, cat_err = _commitment_group_id(request.user, cd.get("category_id"))
         if cat_err:
             return Response(cat_err, status=status.HTTP_400_BAD_REQUEST)
+        total_amount = cd.get("total_amount") or Decimal("0")
+        down_payment = cd.get("down_payment")
+        if down_payment is None:
+            down_payment = max(total_amount - cd["amount"], Decimal("0")) if total_amount > 0 else Decimal("0")
         c = CommitmentFS(
             user_id=user_id(request.user),
             name=cd["name"],
@@ -1867,6 +1882,9 @@ class CommitmentListCreateView(APIView):
             frequency=cd["frequency"],
             payment_amount=cd["payment_amount"],
             balloon=cd.get("balloon") or Decimal("0"),
+            total_amount=total_amount,
+            down_payment=down_payment,
+            down_payment_date=cd.get("down_payment_date"),
             currency=cd.get("currency") or "USD",
             category_id=category_id,
             reminder_enabled=cd.get("reminder_enabled", True),
@@ -1903,6 +1921,7 @@ class CommitmentDetailView(APIView):
             "frequency": c.frequency,
             "payment_amount": c.payment_amount,
             "balloon": c.balloon,
+            **_commitment_price_fields(c),
             "currency": getattr(c, "currency", None) or "USD",
             **_commitment_category_fields(request.user, c),
             "reminder_enabled": c.reminder_enabled,
@@ -1915,6 +1934,7 @@ class CommitmentDetailView(APIView):
             "next_due_amount": progress["next_due_amount"],
             "upcoming_count": progress["upcoming_count"],
             "overdue_count": progress["overdue_count"],
+            "down_payment_paid": progress["down_payment_paid"],
             "schedule": [line_to_dict(l) for l in unique_lines],
         }))
 
@@ -1931,7 +1951,10 @@ class CommitmentDetailView(APIView):
                 return Response(cat_err, status=status.HTTP_400_BAD_REQUEST)
         else:
             cd.pop("category_id", None)
-        schedule_fields = {"start_date", "term_months", "frequency", "payment_amount", "balloon"}
+        schedule_fields = {
+            "start_date", "term_months", "frequency", "payment_amount", "balloon",
+            "down_payment", "down_payment_date",
+        }
         touched_schedule = False
         for field, value in cd.items():
             setattr(c, field, value)

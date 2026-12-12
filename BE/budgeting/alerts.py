@@ -252,16 +252,19 @@ def evaluate_commitment_due_alerts(user) -> list:
             fp = f"{uid}|due|{line.pk}|{severity}"
             due_str = due.isoformat()
             amt = line.amount
+            is_dp = getattr(line, "kind", "") == "down_payment"
+            what = "down payment" if is_dp else "payment"
+            label = f"{c.name} (down payment)" if is_dp else c.name
             if overdue:
-                title = f"Overdue: {c.name}"
+                title = f"Overdue: {label}"
                 description = (
-                    f"Commitment “{c.name}” payment of {amt} was due on {due_str} "
+                    f"Commitment “{c.name}” {what} of {amt} was due on {due_str} "
                     f"and is still outstanding."
                 )
             else:
-                title = f"Due soon: {c.name}"
+                title = f"Due soon: {label}"
                 description = (
-                    f"Commitment “{c.name}” payment of {amt} is due on {due_str}."
+                    f"Commitment “{c.name}” {what} of {amt} is due on {due_str}."
                 )
             desired[fp] = {
                 "year": due.year,

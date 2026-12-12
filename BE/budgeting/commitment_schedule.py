@@ -30,6 +30,20 @@ def add_months(d: date, months: int) -> date:
     return date(y, m, min(d.day, last))
 
 
+DOWN_PAYMENT = "down_payment"
+
+
+def is_down_payment(line) -> bool:
+    return getattr(line, "kind", "") == DOWN_PAYMENT
+
+
+def line_label(line) -> str:
+    """Human label of a schedule line: 'Down payment' or 'Installment #n'."""
+    if is_down_payment(line):
+        return "Down payment"
+    return f"Installment #{int(getattr(line, 'sequence', 0) or 0)}"
+
+
 def payment_count(term_months: int, frequency: str) -> int:
     step = FREQ_MONTHS.get(frequency or "monthly", 1)
     term = max(int(term_months or 0), 0)
@@ -49,26 +63,46 @@ def generate_schedule_lines(commitment: CommitmentFS, *, replace: bool = False) 
     if not commitment or not commitment.pk:
         return []
     existing = CommitmentScheduleLineFS.list_by_commitment(commitment.pk)
-    expected = payment_count(commitment.term_months, commitment.frequency)
+    down_payment = getattr(commitment, "down_payment", None) or Decimal("0")
+    expected = payment_count(commitment.term_months, commitment.frequency) + (1 if down_payment > 0 else 0)
     if existing and not replace and len(existing) >= expected:
         return existing
 
     paid_by_seq = {}
     paid_extra = []  # paid duplicates of a sequence: never delete payment history
+    paid_down = []  # paid down-payment lines are kept like any paid installment
     for line in existing:
         if line.status != "paid":
             line.delete()
+        elif is_down_payment(line):
+            paid_down.append(line)
         elif line.sequence in paid_by_seq:
             paid_extra.append(line)
         else:
             paid_by_seq[line.sequence] = line
 
+    down_lines = list(paid_down)
+    if down_payment > 0 and not paid_down and commitment.start_date:
+        dp_line = CommitmentScheduleLineFS(
+            commitment_id=commitment.pk,
+            due_date=getattr(commitment, "down_payment_date", None) or commitment.start_date,
+            amount=down_payment,
+            status="outstanding",
+            sequence=0,
+            kind=DOWN_PAYMENT,
+            paid_date=None,
+            reminder_sent=False,
+        )
+        dp_line.save()
+        down_lines.append(dp_line)
+
     if not commitment.start_date or commitment.payment_amount <= 0:
-        return sorted([*paid_by_seq.values(), *paid_extra], key=lambda l: l.sequence)
+        return _sorted_lines([*down_lines, *paid_by_seq.values(), *paid_extra])
 
     step = FREQ_MONTHS.get(commitment.frequency or "monthly", 1)
     balloon = commitment.balloon or Decimal("0")
-    lines = []
+    expected = payment_count(commitment.term_months, commitment.frequency)
+    lines = list(down_lines)
     for i in range(expected):
         seq = i + 1
         if seq in paid_by_seq:
@@ -91,8 +125,15 @@ def generate_schedule_lines(commitment: CommitmentFS, *, replace: bool = False) 
     # Paid lines beyond a shortened term are kept, not dropped.
     lines.extend(paid_by_seq.values())
     lines.extend(paid_extra)
-    lines.sort(key=lambda l: (l.sequence, l.due_date or date.min))
-    return lines
+    return _sorted_lines(lines)
+
+
+def _sorted_lines(lines: list) -> list:
+    """Down payment first, then installments by sequence."""
+    return sorted(
+        lines,
+        key=lambda l: (0 if is_down_payment(l) else 1, l.sequence, l.due_date or date.min),
+    )
 
 
 def ensure_schedule(commitment: CommitmentFS) -> list:
@@ -107,6 +148,7 @@ def schedule_progress(commitment: CommitmentFS) -> dict:
     paid = [l for l in lines if l.status == "paid"]
     outstanding = [l for l in lines if l.status == "outstanding"]
     next_due = outstanding[0] if outstanding else None
+    down_lines = [l for l in lines if is_down_payment(l)]
     today = date.today()
     upcoming = [
         l for l in outstanding
@@ -127,6 +169,7 @@ def schedule_progress(commitment: CommitmentFS) -> dict:
         "next_due_line_id": next_due.pk if next_due else None,
         "upcoming_count": len(upcoming),
         "overdue_count": len(overdue),
+        "down_payment_paid": bool(down_lines) and all(l.status == "paid" for l in down_lines),
     }
 
 
@@ -140,6 +183,8 @@ def line_to_dict(line: CommitmentScheduleLineFS) -> dict:
         "id": line.pk,
         "commitment_id": line.commitment_id,
         "sequence": line.sequence,
+        "kind": getattr(line, "kind", "") or "installment",
+        "label": line_label(line),
         "due_date": due.isoformat() if due else None,
         "payment_date": payment.isoformat() if payment else None,
         "paid_date": payment.isoformat() if payment else None,  # alias
@@ -194,16 +239,23 @@ def record_line_payment(
     ext_id = line_external_id(line.pk)
     txn = TransactionFS.get_by_external_id(uid, ext_id)
     if not txn:
+        name = commitment.name or "Commitment"
+        if is_down_payment(line):
+            description = f"Down payment — {name}"
+            note = f"Down payment — {name}"
+        else:
+            description = name
+            note = f"Commitment payment — {name}"
         txn = TransactionFS(
             user_id=uid,
             date=paid_date,
             month=paid_date.strftime("%Y-%m"),
-            description=(commitment.name or "Commitment")[:500],
+            description=description[:500],
             category_id=category_id or None,
             classification=None,
             amount=line.amount,
             currency=getattr(commitment, "currency", None) or "USD",
-            note=f"Commitment payment — {commitment.name}",
+            note=note,
             time=datetime.now().strftime("%H:%M"),
             direction="expense",
             source_account=account.name if account else "",
@@ -315,6 +367,7 @@ def _send_commitment_reminder_email(user, commitment: CommitmentFS, line: Commit
             due_date=due,
             amount=str(line.amount),
             sequence=int(line.sequence or 0),
+            label=line_label(line),
         )
     except Exception as e:
         logger.warning("Failed to send commitment reminder email: %s", e)
